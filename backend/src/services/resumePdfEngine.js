@@ -1,5 +1,5 @@
 const fs = require("fs")
-const pdfParseModule = require("pdf-parse")
+const { extractPdfDetails } = require("./pdfParser")
 const { DEFAULT_RESUME_STYLE } = require("./resumeSchema")
 const { FIT_TIERS, renderResumeHtml, applyFitTierContent } = require("./resumeTemplate")
 const { evaluateKeywordPreservationInText } = require("./keywordMatcher")
@@ -55,29 +55,11 @@ async function inspectPdfBuffer(pdfBuffer) {
         throw new ResumeValidationError("Generated PDF buffer is empty or invalid.", 500)
     }
 
-    if (typeof pdfParseModule === "function") {
-        const parsed = await pdfParseModule(pdfBuffer)
-        return {
-            pageCount: Number(parsed?.numpages || 1),
-            extractedText: parsed?.text || ""
-        }
+    try {
+        return await extractPdfDetails(pdfBuffer)
+    } catch {
+        throw new ResumeValidationError("PDF parser is unavailable to validate the generated resume.", 500)
     }
-
-    const PDFParseClass = pdfParseModule?.PDFParse
-    if (typeof PDFParseClass === "function") {
-        const parser = new PDFParseClass({ data: new Uint8Array(pdfBuffer) })
-        try {
-            const result = await parser.getText()
-            return {
-                pageCount: Number(result?.total || result?.pages?.length || 0),
-                extractedText: result?.text || ""
-            }
-        } finally {
-            await parser.destroy().catch(() => {})
-        }
-    }
-
-    throw new ResumeValidationError("PDF parser is unavailable to validate the generated resume.", 500)
 }
 
 async function measureDomLayout(page) {

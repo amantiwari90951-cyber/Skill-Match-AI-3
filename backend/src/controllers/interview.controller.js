@@ -1,6 +1,6 @@
 const crypto = require("crypto")
-const pdfParseModule = require("pdf-parse")
 const mammoth = require("mammoth")
+const { extractPdfDetails } = require("../services/pdfParser")
 const {
     generateInterviewReport,
     generateTailoredResume,
@@ -36,23 +36,12 @@ function computeSourceInputHash({ resume, selfDescription, jobDescription }) {
 }
 
 async function extractPdfText(buffer) {
-    if (typeof pdfParseModule === "function") {
-        const parsedResume = await pdfParseModule(buffer)
-        return parsedResume?.text || ""
+    try {
+        const { extractedText } = await extractPdfDetails(buffer)
+        return extractedText
+    } catch {
+        return ""
     }
-
-    const PDFParseClass = pdfParseModule?.PDFParse
-    if (typeof PDFParseClass === "function") {
-        const parser = new PDFParseClass({ data: buffer })
-        try {
-            const result = await parser.getText()
-            return result?.text || ""
-        } finally {
-            await parser.destroy().catch(() => {})
-        }
-    }
-
-    return ""
 }
 
 async function extractResumeText(file) {
