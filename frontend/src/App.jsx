@@ -1,4 +1,6 @@
 import { RouterProvider } from "react-router";
+import { Analytics } from "@vercel/analytics/react";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import { router } from "./app.routes.jsx";
 import { AuthProvider } from "./features/auth/auth.context.jsx";
 import { InterviewProvider } from "./features/interview/interview.context.jsx";
@@ -15,6 +17,8 @@ function App() {
           </InterviewProvider>
         </AuthProvider>
       </ToastProvider>
+      <Analytics />
+      <SpeedInsights />
     </ErrorBoundary>
   );
 }
