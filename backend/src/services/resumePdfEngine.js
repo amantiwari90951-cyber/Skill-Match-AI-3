@@ -1,9 +1,12 @@
 const fs = require("fs")
-const puppeteer = require("puppeteer")
 const pdfParseModule = require("pdf-parse")
 const { DEFAULT_RESUME_STYLE } = require("./resumeSchema")
 const { FIT_TIERS, renderResumeHtml, applyFitTierContent } = require("./resumeTemplate")
 const { evaluateKeywordPreservationInText } = require("./keywordMatcher")
+
+function getPuppeteer() {
+    return require("puppeteer")
+}
 
 class ResumeValidationError extends Error {
     constructor(message, statusCode = 422, details = null) {
@@ -35,6 +38,7 @@ function resolveBrowserExecutablePath() {
     }
 
     try {
+        const puppeteer = getPuppeteer()
         const puppeteerExecutable = puppeteer.executablePath()
         if (puppeteerExecutable && fs.existsSync(puppeteerExecutable)) {
             return puppeteerExecutable
@@ -430,6 +434,7 @@ async function renderValidatedOnePagePdf(
         )
     }
 
+    const puppeteer = getPuppeteer()
     const browser = await puppeteer.launch({
         headless: "new",
         executablePath: browserExecutablePath,

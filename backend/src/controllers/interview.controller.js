@@ -8,7 +8,7 @@ const {
     AiServiceError,
     ResumeValidationError
 } = require("../services/ai.services")
-const { renderValidatedOnePagePdf } = require("../services/resumePdfEngine")
+const { renderValidatedOnePagePdf, resolveBrowserExecutablePath } = require("../services/resumePdfEngine")
 const {
     tailoredResumeSchema,
     normalizeEditableResume,
@@ -179,6 +179,19 @@ async function getOrGenerateTailoredResumeForReport({
         }
         const editable = normalizeEditableResume(overrideResume)
         tailoredResumeSchema.parse(editable)
+        if (skipPdfRender) {
+            return {
+                tailoredResume: editable,
+                tailoredResumeStyle: effectiveStyle,
+                keywordAnalysisReport,
+                pdfBuffer: null,
+                atsValidation: interviewReport.tailoredResumeAtsValidation || null,
+                aiModelId: selectedModel.id,
+                aiModelName: selectedModel.displayName,
+                aiProvider: selectedModel.provider,
+                cached: false
+            }
+        }
         const { pdfBuffer, atsValidation } = await renderValidatedOnePagePdf(
             editable,
             keywordAnalysisReport,
@@ -464,12 +477,14 @@ async function previewTailoredResumeController(req, res) {
     }
 
     try {
+        const skipPdfRender = Boolean(process.env.VERCEL && !resolveBrowserExecutablePath())
         const result = await getOrGenerateTailoredResumeForReport({
             interviewReport,
             requestedModelId: modelId,
             forceRegenerate: Boolean(forceRegenerate),
             overrideResume: tailoredResume || null,
-            overrideStyle: tailoredResumeStyle || null
+            overrideStyle: tailoredResumeStyle || null,
+            skipPdfRender
         })
 
         return res.status(200).json({
@@ -509,12 +524,14 @@ async function generateResumePdfController(req, res) {
     }
 
     try {
+        const skipPdfRender = Boolean(process.env.VERCEL && !resolveBrowserExecutablePath())
         const result = await getOrGenerateTailoredResumeForReport({
             interviewReport,
             requestedModelId: modelId,
             forceRegenerate: Boolean(forceRegenerate),
             overrideResume: tailoredResume || null,
-            overrideStyle: tailoredResumeStyle || null
+            overrideStyle: tailoredResumeStyle || null,
+            skipPdfRender
         })
 
         res.set({
