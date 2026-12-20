@@ -21,10 +21,32 @@ function ensurePdfGlobals() {
     }
 }
 
+const fs = require("fs")
+const path = require("path")
+const { pathToFileURL } = require("url")
+
 function getPdfParseModule() {
     if (!cachedPdfParseModule) {
         ensurePdfGlobals()
-        cachedPdfParseModule = require("pdf-parse")
+        const loadedModule = require("pdf-parse")
+
+        if (typeof loadedModule?.PDFParse?.setWorker === "function") {
+            try {
+                const packageCjsDir = path.dirname(require.resolve("pdf-parse"))
+                const workerCandidates = [
+                    path.join(packageCjsDir, "pdf.worker.mjs"),
+                    path.resolve(packageCjsDir, "../../worker/pdf.worker.mjs")
+                ]
+                const existingWorker = workerCandidates.find((candidate) => fs.existsSync(candidate))
+                if (existingWorker) {
+                    loadedModule.PDFParse.setWorker(pathToFileURL(existingWorker).href)
+                }
+            } catch (workerErr) {
+                console.warn("Unable to resolve pdf-parse worker path:", workerErr.message)
+            }
+        }
+
+        cachedPdfParseModule = loadedModule
     }
     return cachedPdfParseModule
 }

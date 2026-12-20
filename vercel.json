@@ -7,7 +7,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": "backend/node_modules/@sparticuz/chromium/bin/**"
+      "includeFiles": "backend/node_modules/{@sparticuz/chromium/bin/**,pdf-parse/dist/pdf-parse/cjs/pdf.worker.mjs}"
     }
   },
   "rewrites": [

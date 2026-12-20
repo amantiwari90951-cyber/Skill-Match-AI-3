@@ -57,7 +57,8 @@ async function inspectPdfBuffer(pdfBuffer) {
 
     try {
         return await extractPdfDetails(pdfBuffer)
-    } catch {
+    } catch (err) {
+        console.error("inspectPdfBuffer failed:", err?.message || err)
         throw new ResumeValidationError("PDF parser is unavailable to validate the generated resume.", 500)
     }
 }
@@ -411,7 +412,7 @@ async function launchPuppeteerBrowser() {
 
     if (process.env.VERCEL || process.platform === "linux") {
         try {
-            const chromium = require("@sparticuz/chromium")
+            const { default: chromium } = await import("@sparticuz/chromium")
             chromium.setGraphicsMode = false
             const serverlessExecutable = await chromium.executablePath()
             if (serverlessExecutable) {
