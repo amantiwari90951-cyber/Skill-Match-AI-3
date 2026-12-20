@@ -513,19 +513,25 @@ async function generateResumePdfController(req, res) {
     }
 
     try {
-        const skipPdfRender = Boolean(process.env.VERCEL && !resolveBrowserExecutablePath())
         const result = await getOrGenerateTailoredResumeForReport({
             interviewReport,
             requestedModelId: modelId,
             forceRegenerate: Boolean(forceRegenerate),
             overrideResume: tailoredResume || null,
-            overrideStyle: tailoredResumeStyle || null,
-            skipPdfRender
+            overrideStyle: tailoredResumeStyle || null
         })
+
+        if (!Buffer.isBuffer(result.pdfBuffer) || result.pdfBuffer.length < 100) {
+            return res.status(500).json({
+                message: "Generated resume PDF was empty. Please try again."
+            })
+        }
 
         res.set({
             "Content-Type": "application/pdf",
-            "Content-Disposition": `attachment; filename=resume_${interviewReportId}.pdf`,
+            "Content-Length": String(result.pdfBuffer.length),
+            "Content-Disposition": `attachment; filename="resume_${interviewReportId}.pdf"`,
+            "Cache-Control": "no-store, no-cache, must-revalidate",
             "X-AI-Model-Id": result.aiModelId,
             "X-AI-Model-Name": result.aiModelName,
             "X-ATS-Page-Count": String(result.atsValidation?.pageCount || 1),

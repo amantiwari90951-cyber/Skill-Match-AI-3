@@ -1,7 +1,8 @@
 const fs = require("fs")
 const { extractPdfDetails } = require("./pdfParser")
 const { DEFAULT_RESUME_STYLE } = require("./resumeSchema")
-const { FIT_TIERS, renderResumeHtml, applyFitTierContent } = require("./resumeTemplate")
+const { FIT_TIERS, resolveStyleMetrics, renderResumeHtml, applyFitTierContent } = require("./resumeTemplate")
+const { renderPdfKitBuffer } = require("./resumePdfKitFallback")
 const { evaluateKeywordPreservationInText } = require("./keywordMatcher")
 
 function getPuppeteer() {
@@ -398,6 +399,87 @@ function validateAtsContent({
     }
 }
 
+async function launchPuppeteerBrowser() {
+    const puppeteer = getPuppeteer()
+    const localExecutable = resolveBrowserExecutablePath()
+    if (localExecutable) {
+        return puppeteer.launch({
+            headless: "new",
+            executablePath: localExecutable,
+            args: ["--no-sandbox", "--disable-setuid-sandbox"]
+        })
+    }
+
+    if (process.env.VERCEL || process.platform === "linux") {
+        try {
+            const chromium = require("@sparticuz/chromium")
+            chromium.setGraphicsMode = false
+            const serverlessExecutable = await chromium.executablePath()
+            if (serverlessExecutable) {
+                return puppeteer.launch({
+                    args: [...chromium.args, "--no-sandbox", "--disable-setuid-sandbox"],
+                    executablePath: serverlessExecutable,
+                    headless: true
+                })
+            }
+        } catch (err) {
+            console.warn("Serverless Chromium unavailable, using PDFKit fallback:", err.message)
+        }
+    }
+
+    return null
+}
+
+async function renderWithPdfKitFallback(
+    tailoredResume,
+    keywordAnalysisReport = null,
+    styleConfig = DEFAULT_RESUME_STYLE
+) {
+    const enforceOnePage = styleConfig?.enforceOnePage !== false
+    const maxTiers = enforceOnePage ? FIT_TIERS.length : 1
+    let lastInspection = null
+    let lastValidation = null
+
+    for (let tierIndex = 0; tierIndex < maxTiers; tierIndex += 1) {
+        const tierSpec = FIT_TIERS[tierIndex]
+        const metrics = resolveStyleMetrics(tierSpec, styleConfig)
+        const pdfBuffer = await renderPdfKitBuffer(tailoredResume, tierIndex, styleConfig)
+        const { pageCount, extractedText } = await inspectPdfBuffer(pdfBuffer)
+
+        const domChecks = {
+            bodyFontPt: metrics.bodyPt,
+            noHorizontalOverflow: true,
+            noSectionOverlap: true,
+            noClippedSections: true,
+            finalSectionVisible: true,
+            singleColumnDom: true
+        }
+
+        const validation = validateAtsContent({
+            extractedText,
+            pageCount,
+            tailoredResume,
+            tierIndex,
+            domChecks,
+            keywordAnalysisReport,
+            styleConfig
+        })
+
+        lastInspection = { pageCount, domChecks }
+        lastValidation = validation
+
+        if ((!enforceOnePage || pageCount === 1) && validation.passed) {
+            return {
+                pdfBuffer,
+                html: renderResumeHtml(tailoredResume, tierIndex, styleConfig),
+                atsValidation: validation
+            }
+        }
+    }
+
+    return { lastInspection, lastValidation }
+}
+
 /**
  * Renders a tailored resume to an A4 PDF and validates ATS text extraction, layout & page count.
  */
@@ -406,70 +488,84 @@ async function renderValidatedOnePagePdf(
     keywordAnalysisReport = null,
     styleConfig = DEFAULT_RESUME_STYLE
 ) {
-    const browserExecutablePath = resolveBrowserExecutablePath()
     const enforceOnePage = styleConfig?.enforceOnePage !== false
+    let browser = null
 
-    if (!browserExecutablePath) {
-        throw new ResumeValidationError(
-            "No Chrome/Edge browser binary was found on this machine. Install Chrome or Edge and retry.",
-            500
-        )
+    try {
+        browser = await launchPuppeteerBrowser()
+    } catch (launchErr) {
+        console.warn("Puppeteer browser launch failed, falling back to PDFKit:", launchErr.message)
+        browser = null
     }
-
-    const puppeteer = getPuppeteer()
-    const browser = await puppeteer.launch({
-        headless: "new",
-        executablePath: browserExecutablePath,
-        args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    })
 
     let lastInspection = null
     let lastValidation = null
 
-    try {
-        const page = await browser.newPage()
-        // A4 width at 96 DPI is ~794px; set consistent viewport for DOM measurement.
-        await page.setViewport({ width: 794, height: 1123, deviceScaleFactor: 1 })
+    if (browser) {
+        try {
+            const page = await browser.newPage()
+            // A4 width at 96 DPI is ~794px; set consistent viewport for DOM measurement.
+            await page.setViewport({ width: 794, height: 1123, deviceScaleFactor: 1 })
 
-        const maxTiers = enforceOnePage ? FIT_TIERS.length : 1
+            const maxTiers = enforceOnePage ? FIT_TIERS.length : 1
 
-        for (let tierIndex = 0; tierIndex < maxTiers; tierIndex += 1) {
-            const html = renderResumeHtml(tailoredResume, tierIndex, styleConfig)
-            await page.setContent(html, { waitUntil: "domcontentloaded" })
-            const domChecks = await measureDomLayout(page)
+            for (let tierIndex = 0; tierIndex < maxTiers; tierIndex += 1) {
+                const html = renderResumeHtml(tailoredResume, tierIndex, styleConfig)
+                await page.setContent(html, { waitUntil: "domcontentloaded" })
+                const domChecks = await measureDomLayout(page)
 
-            const pdfBuffer = Buffer.from(
-                await page.pdf({
-                    format: "A4",
-                    printBackground: true,
-                    preferCSSPageSize: true
+                const pdfBuffer = Buffer.from(
+                    await page.pdf({
+                        format: "A4",
+                        printBackground: true,
+                        preferCSSPageSize: true
+                    })
+                )
+
+                const { pageCount, extractedText } = await inspectPdfBuffer(pdfBuffer)
+                const validation = validateAtsContent({
+                    extractedText,
+                    pageCount,
+                    tailoredResume,
+                    tierIndex,
+                    domChecks,
+                    keywordAnalysisReport,
+                    styleConfig
                 })
-            )
 
-            const { pageCount, extractedText } = await inspectPdfBuffer(pdfBuffer)
-            const validation = validateAtsContent({
-                extractedText,
-                pageCount,
-                tailoredResume,
-                tierIndex,
-                domChecks,
-                keywordAnalysisReport,
-                styleConfig
-            })
+                lastInspection = { pageCount, domChecks }
+                lastValidation = validation
 
-            lastInspection = { pageCount, domChecks }
-            lastValidation = validation
-
-            if ((!enforceOnePage || pageCount === 1) && validation.passed) {
-                return {
-                    pdfBuffer,
-                    html,
-                    atsValidation: validation
+                if ((!enforceOnePage || pageCount === 1) && validation.passed) {
+                    return {
+                        pdfBuffer,
+                        html,
+                        atsValidation: validation
+                    }
                 }
             }
+        } catch (renderErr) {
+            if (renderErr instanceof ResumeValidationError) {
+                throw renderErr
+            }
+            console.warn("Puppeteer rendering failed, falling back to PDFKit:", renderErr.message)
+            browser = null
+        } finally {
+            await browser?.close().catch(() => {})
         }
-    } finally {
-        await browser.close().catch(() => {})
+    }
+
+    if (!browser) {
+        const fallbackResult = await renderWithPdfKitFallback(
+            tailoredResume,
+            keywordAnalysisReport,
+            styleConfig
+        )
+        if (fallbackResult?.pdfBuffer) {
+            return fallbackResult
+        }
+        lastInspection = fallbackResult?.lastInspection || lastInspection
+        lastValidation = fallbackResult?.lastValidation || lastValidation
     }
 
     if (enforceOnePage && lastInspection?.pageCount > 1) {

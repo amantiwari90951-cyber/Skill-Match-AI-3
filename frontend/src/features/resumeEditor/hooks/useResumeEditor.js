@@ -767,6 +767,19 @@ export function useResumeEditor(interviewId, initialModelId = null) {
         response?.data instanceof Blob
           ? response.data
           : new Blob([response?.data ?? response], { type: "application/pdf" });
+      if (blob.type === "application/json") {
+        const text = await blob.text();
+        let parsedMsg = "";
+        try {
+          parsedMsg = JSON.parse(text)?.message || "";
+        } catch {
+          // Keep default message
+        }
+        throw new Error(parsedMsg || "Unable to generate the tailored resume PDF.");
+      }
+      if (blob.size < 100) {
+        throw new Error("Received an empty PDF file from the server. Please try again.");
+      }
       const fileUrl = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = fileUrl;
