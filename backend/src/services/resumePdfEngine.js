@@ -2,7 +2,6 @@ const fs = require("fs")
 const { extractPdfDetails } = require("./pdfParser")
 const { DEFAULT_RESUME_STYLE } = require("./resumeSchema")
 const { FIT_TIERS, resolveStyleMetrics, renderResumeHtml, applyFitTierContent } = require("./resumeTemplate")
-const { renderPdfKitBuffer } = require("./resumePdfKitFallback")
 const { evaluateKeywordPreservationInText } = require("./keywordMatcher")
 
 function getPuppeteer() {
@@ -435,6 +434,7 @@ async function renderWithPdfKitFallback(
     keywordAnalysisReport = null,
     styleConfig = DEFAULT_RESUME_STYLE
 ) {
+    const { renderPdfKitBuffer } = require("./resumePdfKitFallback")
     const enforceOnePage = styleConfig?.enforceOnePage !== false
     const maxTiers = enforceOnePage ? FIT_TIERS.length : 1
     let lastInspection = null

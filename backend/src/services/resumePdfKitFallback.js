@@ -1,4 +1,3 @@
-const PDFDocument = require("pdfkit")
 const { DEFAULT_RESUME_STYLE } = require("./resumeSchema")
 const {
     FIT_TIERS,
@@ -23,7 +22,8 @@ function resolvePdfKitFonts(fontFamily) {
     }
 }
 
-function renderPdfKitBuffer(tailoredResume, tierIndex = 0, styleConfig = DEFAULT_RESUME_STYLE) {
+async function renderPdfKitBuffer(tailoredResume, tierIndex = 0, styleConfig = DEFAULT_RESUME_STYLE) {
+    const { default: PDFDocument } = await import("pdfkit")
     return new Promise((resolve, reject) => {
         const tierSpec = FIT_TIERS[Math.min(Math.max(0, tierIndex), FIT_TIERS.length - 1)]
         const data = applyFitTierContent(tailoredResume, tierSpec)
